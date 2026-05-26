@@ -1,0 +1,97 @@
+ESP32 CAN (TWAI) MicroPython User Module
+========================================
+
+Generated from the ESPHome can-tester project.
+Provides the `esp32_can` module inside MicroPython firmware for ESP32.
+
+Files
+-----
+  esp32_can_module.c   – C implementation (wraps ESP-IDF TWAI driver)
+  micropython.cmake    – CMake wiring for the MicroPython user-module system
+  can_test.py          – Ready-to-run MicroPython script (upload to device)
+
+Requirements
+------------
+  - MicroPython source  >= 1.22  (https://github.com/micropython/micropython)
+  - ESP-IDF             >= 5.0   (bundled with MicroPython; v2 TWAI API needs >= 5.2)
+  - Board               : esp32 / esp32s3 / any variant with a TWAI controller
+
+Quick-start build (Linux / WSL recommended)
+-------------------------------------------
+
+1. Clone MicroPython and set up the ESP-IDF submodule:
+
+     git clone https://github.com/micropython/micropython.git
+     cd micropython
+     git submodule update --init --recursive
+     cd ports/esp32
+     source /path/to/esp-idf/export.sh          # activate ESP-IDF
+
+2. Build the cross-compiler:
+
+     make -C ../../mpy-cross
+
+3. Build the firmware with this user module:
+
+     cmake -B build \
+         -DBOARD=ESP32_GENERIC \
+         -DUSER_C_MODULES=/path/to/can-tester/micropython_can/micropython.cmake
+     cmake --build build
+
+   The firmware binary is:  build/firmware.bin  (or merged-flash.bin)
+
+4. Flash:
+
+     esptool.py --chip esp32 --port /dev/ttyUSB0 \
+         write_flash -z 0x1000 build/firmware.bin
+
+5. Upload and run can_test.py with mpremote:
+
+     mpremote connect /dev/ttyUSB0 run micropython_can/can_test.py
+
+   Or copy to the device flash:
+
+     mpremote connect /dev/ttyUSB0 cp micropython_can/can_test.py :main.py
+
+Module API
+----------
+
+  import esp32_can
+
+  # Constructor
+  can = esp32_can.ESP32CAN(tx, rx, bitrate=500, mode=esp32_can.MODE_NORMAL)
+    tx      – GPIO number for CAN TX (e.g. 5)
+    rx      – GPIO number for CAN RX (e.g. 4)
+    bitrate – bus speed in kbps: 25,50,100,125,250,500,800,1000  (default 500)
+    mode    – esp32_can.MODE_NORMAL or esp32_can.MODE_LISTEN_ONLY (default NORMAL)
+
+  # Receive a frame (blocking, with timeout)
+  frame = can.recv(timeout_ms=1000)
+    Returns a tuple  (can_id, data_bytes, is_extended, is_rtr)
+    or None if no frame was received within the timeout.
+    Pass timeout_ms=-1 to block indefinitely.
+    Pass timeout_ms=0  for a non-blocking poll.
+
+  # Send a frame (raises OSError(EACCES) in LISTEN_ONLY mode)
+  can.send(can_id, data_bytes, extended=False, rtr=False, timeout_ms=1000)
+
+  # Release the driver
+  can.deinit()
+
+  # Context manager usage
+  with esp32_can.ESP32CAN(tx=5, rx=4, bitrate=500,
+                          mode=esp32_can.MODE_LISTEN_ONLY) as can:
+      while True:
+          f = can.recv(timeout_ms=5000)
+          if f:
+              print(f)
+
+ESPHome → MicroPython mapping
+-------------------------------
+  ESPHome yaml              MicroPython
+  ----------------------    ------------------------------------------
+  tx_pin: 5                 tx=5
+  rx_pin: 4                 rx=4
+  bit_rate: 500KBPS         bitrate=500
+  mode: LISTENONLY          mode=esp32_can.MODE_LISTEN_ONLY
+  on_frame lambda (print)   can_test.py loop
